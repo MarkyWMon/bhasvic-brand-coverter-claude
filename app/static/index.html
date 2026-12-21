@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BHASVIC brand converter</title>
+<style>
+@font-face{font-family:"Work Sans";font-weight:700;src:url(/fonts/WorkSans-Bold.ttf)}
+@font-face{font-family:"Karla";font-weight:400;src:url(/fonts/Karla-Regular.ttf)}
+@font-face{font-family:"Karla";font-weight:600;src:url(/fonts/Karla-SemiBold.ttf)}
+@font-face{font-family:"Karla";font-weight:700;src:url(/fonts/Karla-Bold.ttf)}
+:root{--red:#EC0C1C;--charcoal:#232323;--stone:#D3D3CB;--stone-light:#E8E8E2;--teal:#00836B}
+*{box-sizing:border-box}
+body{margin:0;font-family:Karla,sans-serif;color:var(--charcoal);background:#fff;line-height:1.5}
+header{display:flex;align-items:center;justify-content:space-between;padding:20px 32px;border-bottom:2px solid var(--red)}
+header img{height:40px}
+main{max-width:1100px;margin:0 auto;padding:24px 32px 64px}
+h1{font-family:"Work Sans";color:var(--red);font-size:32px;margin:8px 0}
+h2{font-family:"Work Sans";font-size:20px;margin:24px 0 8px}
+.drop{border:2px dashed var(--stone);padding:32px;text-align:center;background:var(--stone-light)}
+.drop.over{border-color:var(--red)}
+button,.btn{font-family:Karla;font-weight:600;font-size:15px;background:var(--red);color:#fff;border:0;padding:10px 18px;cursor:pointer;text-decoration:none;display:inline-block}
+.btn.secondary{background:var(--charcoal)}
+table{border-collapse:collapse;width:100%}
+th{background:var(--red);color:#fff;text-align:left;font-weight:600;padding:6px 10px}
+td{border-bottom:1px solid var(--stone);padding:6px 10px;vertical-align:top}
+.job{border:1px solid var(--stone);margin:12px 0}
+.job>.head{display:flex;gap:16px;align-items:center;padding:12px 16px;cursor:pointer}
+.job>.head .name{flex:1;font-weight:600}
+.tag{font-weight:600;padding:2px 8px;font-size:13px}
+.ok{background:var(--teal);color:#fff}.bad{background:var(--red);color:#fff}.wait{background:var(--stone-light)}.warn{background:var(--charcoal);color:#fff}
+.body{padding:0 16px 16px;display:none}.job.open .body{display:block}
+.pv{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.pv div{overflow-x:auto;white-space:nowrap}
+.pv img{height:220px;border:1px solid var(--stone);margin-right:6px}
+.muted{color:#555;font-size:14px}
+</style>
+</head>
+<body>
+<header><img src="/logo/bhasvic-symbol.png" alt="BHASVIC"><span class="muted" id="me"></span></header>
+<main>
+<h1>Brand converter</h1>
+<p>Upload Word (.docx) or PDF documents. Each one is rebuilt in the new BHASVIC brand as a Word file and a matching PDF. The wording is never changed and nothing leaves the college's servers. Files are deleted after 24 hours.</p>
+<div class="drop" id="drop">
+  <p><strong>Drag files or a whole folder here</strong>, or</p>
+  <label class="btn">Choose files<input type="file" id="files" multiple accept=".docx,.pdf" hidden></label>
+  <label class="btn secondary">Choose a folder<input type="file" id="folder" webkitdirectory hidden></label>
+  <p class="muted">Up to 25 MB and about 50 pages per file. Scanned PDFs, posters, forms and flyers need redesigning by hand.</p>
+</div>
+<p id="msg" role="status"></p>
+<h2>Your documents</h2>
+<p><a class="btn secondary" href="/api/download-all">Download all finished files (.zip)</a></p>
+<div id="jobs"></div>
+</main>
+<script>
+const $=s=>document.querySelector(s); const open=new Set(new URLSearchParams(location.search).getAll("open"));
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const STEPS={queued:"Waiting",ingest:"Checking file",extract:"Reading content",normalise:"Working out headings and lists",render:"Building branded Word file",pdf:"Making PDF",check:"Running checks",done:"Done"};
+async function api(u,o){const r=await fetch(u,o);if(!r.ok){let m=r.statusText;try{m=(await r.json()).detail}catch(e){}throw new Error(m)}return r.json()}
+async function upload(list){
+  const files=[...list].filter(f=>/\.(docx|pdf)$/i.test(f.name)&&!f.name.startsWith("~$"));
+  if(!files.length){$("#msg").textContent="No Word or PDF files found.";return}
+  for(let i=0;i<files.length;i+=10){
+    const fd=new FormData();
+    files.slice(i,i+10).forEach(f=>{fd.append("files",f);fd.append("paths",f.webkitRelativePath||f.name)});
+    try{await api("/api/jobs",{method:"POST",body:fd});$("#msg").textContent=`Uploaded ${Math.min(i+10,files.length)} of ${files.length}.`}
+    catch(e){$("#msg").textContent=e.message;break}
+  }
+  refresh();
+}
+$("#files").onchange=e=>upload(e.target.files);$("#folder").onchange=e=>upload(e.target.files);
+const d=$("#drop");d.ondragover=e=>{e.preventDefault();d.classList.add("over")};d.ondragleave=()=>d.classList.remove("over");
+d.ondrop=async e=>{e.preventDefault();d.classList.remove("over");
+  const items=[...e.dataTransfer.items].map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean);
+  const out=[];async function walk(en,path){if(en.isFile){const f=await new Promise(r=>en.file(r));Object.defineProperty(f,"webkitRelativePath",{value:path+f.name});out.push(f)}
+    else{const rd=en.createReader();let batch;do{batch=await new Promise(r=>rd.readEntries(r));for(const c of batch)await walk(c,path+en.name+"/")}while(batch.length)}}
+  for(const it of items)await walk(it,"");upload(out)};
+function status(j){
+  if(j.status==="error")return`<span class="tag bad">Not converted</span>`;
+  if(j.status!=="done")return`<span class="tag wait">${STEPS[j.step]||"Working"}…</span>`;
+  const r=j.report; if(r.needs_manual_redesign)return`<span class="tag warn">Needs manual redesign</span>`;
+  return r.passed?`<span class="tag ok">Passed checks</span>`:`<span class="tag bad">Check failed</span>`}
+function body(j){
+  if(j.status==="error")return`<p>${esc(j.error)}</p>`;
+  if(j.status!=="done")return`<p class="muted">${STEPS[j.step]||""}</p>`;
+  const r=j.report,f=n=>`/api/jobs/${j.id}/files/${encodeURIComponent(n)}`,p=n=>`/api/jobs/${j.id}/preview/${encodeURIComponent(n)}`;
+  return`<p><a class="btn" href="${f(r.docx)}">Download Word</a> <a class="btn secondary" href="${f(r.pdf)}">Download PDF</a>
+  <span class="muted">${r.pages_before} pages before, ${r.pages_after} after · ${r.seconds}s</span></p>
+  ${r.layout_flags.length?`<p><strong>Layout warning:</strong> ${r.layout_flags.map(esc).join("; ")}</p>`:""}
+  ${r.notes.length?`<p><strong>Notes:</strong> ${r.notes.map(esc).join(" ")}</p>`:""}
+  <table><tr><th>Check</th><th>Result</th><th>Detail</th></tr>${r.checks.map(c=>`<tr><td>${esc(c.name)}${c.blocking?"":" <span class=muted>(advisory)</span>"}</td><td>${c.pass?"Pass":(c.blocking?"<strong>Fail</strong>":"Check")}</td><td>${esc(c.detail)}</td></tr>`).join("")}</table>
+  <div class="pv"><div><h2>Before</h2>${r.preview_before.map(n=>`<img loading=lazy alt="Original page" src="${p(n)}">`).join("")}</div>
+  <div><h2>After</h2>${r.preview_after.map(n=>`<img loading=lazy alt="Branded page" src="${p(n)}">`).join("")}</div></div>`}
+async function refresh(){
+  let list;try{list=await api("/api/jobs")}catch(e){$("#jobs").textContent=e.message;return}
+  $("#jobs").innerHTML=list.map(j=>`<div class="job ${open.has(j.id)?"open":""}" data-id="${j.id}"><div class="head"><span class="name">${esc((j.folder?j.folder+"/":"")+j.filename)}</span>${status(j)}</div><div class="body">${open.has(j.id)?body(j):""}</div></div>`).join("")||`<p class="muted">Nothing uploaded yet.</p>`;
+  document.querySelectorAll(".job .head").forEach(h=>h.onclick=()=>{const id=h.parentNode.dataset.id;open.has(id)?open.delete(id):open.add(id);refresh()});
+  if(list.some(j=>j.status==="queued"||j.status==="running"))setTimeout(refresh,2000);
+}
+api("/api/me").then(m=>$("#me").textContent=m.email).catch(e=>$("#me").textContent=e.message);refresh();
+</script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+# College VM / Docker host. See docs/DEPLOYMENT.md. The converter only listens on localhost; oauth2-proxy
+# signs staff in with Microsoft Entra ID and only lets bhasvic.ac.uk accounts through.
+services:
+  converter:
+    build: .
+    image: bhasvic/brand-converter:latest
+    environment:
+      AUTH_MODE: header
+      ALLOWED_DOMAIN: bhasvic.ac.uk
+      JOB_WORKERS: "2"
+      RETENTION_HOURS: "24"
+    volumes:
+      - converter-data:/data
+    networks: [internal]
+    restart: unless-stopped
+    mem_limit: 8g
+    cpus: 4
+
+  auth:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1
+    environment:
+      OAUTH2_PROXY_PROVIDER: entra-id
+      OAUTH2_PROXY_OIDC_ISSUER_URL: https://login.microsoftonline.com/${TENANT_ID}/v2.0
+      OAUTH2_PROXY_CLIENT_ID: ${CLIENT_ID}
+      OAUTH2_PROXY_CLIENT_SECRET: ${CLIENT_SECRET}
+      OAUTH2_PROXY_COOKIE_SECRET: ${COOKIE_SECRET}
+      OAUTH2_PROXY_EMAIL_DOMAINS: bhasvic.ac.uk
+      OAUTH2_PROXY_UPSTREAMS: http://converter:8080
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_SET_XAUTHREQUEST: "true"
+      OAUTH2_PROXY_PASS_USER_HEADERS: "true"
+      OAUTH2_PROXY_REDIRECT_URL: https://${HOSTNAME}/oauth2/callback
+    ports: ["4180:4180"]   # put your HTTPS reverse proxy / load balancer in front of this
+    networks: [internal]
+    restart: unless-stopped
+
+networks:
+  internal:
+volumes:
+  converter-data:

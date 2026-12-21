@@ -1,0 +1,7 @@
+__pycache__/
+work/
+work2/
+*.pyc
+.env
+samples/before/
+sandbox-ca.crt

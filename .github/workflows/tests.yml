@@ -1,0 +1,19 @@
+name: tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install LibreOffice and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-writer-nogui fontconfig
+          sudo mkdir -p /usr/local/share/fonts/bhasvic
+          sudo cp brand/fonts/*.ttf /usr/local/share/fonts/bhasvic/
+          sudo fc-cache -f
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q tests
